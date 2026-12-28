@@ -1,0 +1,3 @@
+# Objective evaluation against baselines, with a sealed test set
+
+Every model is judged on objective metrics fixed before training: valid output rate, prompt adherence, the realness test and distances between real and generated feature distributions, each compared with four baselines (the same model prompted only, a larger prompted model, retrieval and random real patterns). We use the Groove MIDI Dataset's official train/validation/test split; the test set is used only for each version's final results, and every use is recorded in `docs/TEST_LOG.md` so re-runs after real fixes stay transparent.
