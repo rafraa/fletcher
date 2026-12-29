@@ -59,7 +59,7 @@ fletcher/
 └── GLOSSARY.md
 ```
 
-Public on GitHub under the MIT licence, with credit for the Groove MIDI Dataset and E-GMD (CC BY 4.0) and the base models' licences in the README and model cards. Datasets, caches, models and Docker data all live on D:.
+Public on GitHub under the MIT licence, with credit for the Groove MIDI Dataset and E-GMD (CC BY 4.0) and the base models' licences in the README and model cards. Datasets, caches and models live on D:; Docker keeps its default location.
 
 ## How we work
 

@@ -16,7 +16,7 @@ under `docs/adr/` and update the row here.
 | 7 | Agent implementation | Our own small loop (typed tools, plan → act → check → retry, step limits) | A framework (PydanticAI or LangGraph) | The loop needs features a framework already handles well: parallel branches, saved state across sessions, human approval steps |
 | 8 | Running the app | Docker on the laptop, using the RTX 3070 (no APK, no hosting) | Running the backend directly in a Python virtual environment | Docker's GPU support (WSL2) fails or makes the setup too complex |
 | 9 | Training compute | Laptop RTX 3070 (8 GB) for prototypes and small runs | Kaggle free GPU, then Google Colab free | A run is too long or too big for 8 GB, or the laptop throttles |
-| 10 | Storage | Everything on D: (datasets, caches, models, Docker data) | — | C: has only about 19 GB free: never default to C: |
+| 10 | Storage | Datasets, caches and models on D:; Docker in its default location | — | C: runs low on space |
 | 11 | Writing training descriptions | Measured features → template sentence → LLM paraphrase (free tier) | Local qwen3:8b for paraphrasing, then templates only | Free-tier limits block the data run, or paraphrases change the meaning |
 | 12 | Proving generated beats sound real | Real-vs-generated classifier test + distances between feature distributions | More feature-level metrics (e.g. per-drum timing and velocity statistics) | The classifier test is unstable or too easy to pass |
 | 13 | Transcription test data (v4) | Public datasets (E-GMD) | One studio session on an electronic kit (audio + MIDI recorded together) | We want proof that it works on real recordings outside the dataset |

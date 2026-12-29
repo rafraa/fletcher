@@ -10,7 +10,7 @@ A drum assistant: a small open LLM fine-tuned on drum MIDI, plus an agent for re
 
 ## Gotchas
 
-- **Storage:** datasets, model downloads, caches, virtual environments and Docker data go on D:. The `HF_HOME` value in `.env` points Hugging Face there.
+- **Storage:** datasets, model downloads, caches and virtual environments go on D:. Docker keeps its default location. The `HF_HOME` value in `.env` points Hugging Face there.
 - **GPU:** ask before training, benchmarks or long generation runs. The GPU is a laptop's and shared with everything else on it.
 - **Sealed test set:** develop against the train and validation splits. The test split is opened once per version, for final results, and each use is logged in `docs/TEST_LOG.md`.
 - **Base model:** present the evaluation evidence for each candidate; the maintainer picks.
