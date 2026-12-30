@@ -86,6 +86,7 @@ UNUSABLE = {
     "no velocity": "Tempo_100 Bar_None Position_3 PitchDrum_36",
     "impossible velocity": ONE_BAR.replace("Velocity_99", "Velocity_128"),
     "too long": ONE_BAR + " Bar_None",
+    "a huge number": ONE_BAR.replace("99", "9" * 5000),
     "a tempo in the middle": ONE_BAR + " Tempo_100",
 }
 
@@ -121,6 +122,10 @@ def test_the_model_carries_on_from_the_start_of_the_text():
 
     assert model.asked[0][-1] == {"role": "assistant", "content": "Tempo_"}
     assert response.json()["pattern"]["tempo"] == 100
+
+
+def test_a_reply_that_repeats_the_start_is_read_too():
+    assert written(f" {ONE_BAR}\n")["tempo"] == 100
 
 
 def test_longer_patterns_get_longer_replies():
@@ -170,6 +175,23 @@ def bars_of(count, tempo=100):
         ("rock with a crash every 2 bars", 4),
         ("8 bars of rock with a crash every 2 bars", 8),
         ("rock with a fill in the last 2 bars", 4),
+        ("rock with a fill in the final 2 bars", 4),
+        ("rock with a 1 bar fill", 4),
+        ("a 1 bar fill at the end of 8 bars", 8),
+        ("kick drops for 2 bars, 8 bars long", 8),
+        ("a 2-bar fill", 2),
+        ("funk for 8 bars", 8),
+        ("8 long bars of funk", 8),
+        ("bars: 8, funk", 8),
+        ("a bar of funk", 1),
+        ("a single bar of funk", 1),
+        ("snare on 2 and 4 every bar", 4),
+        ("accents at the end of a bar", 4),
+        ("busy 1/16 hats", 4),
+        ("1/8 note hi-hats", 4),
+        ("accents on 2/4", 4),
+        ("3/4 of the snares are ghosts", 4),
+        ("not a waltz, straight 4/4", 4),
     ],
 )
 def test_the_length_is_the_one_asked_for_or_four_bars(description, bars):
@@ -192,6 +214,16 @@ def test_the_length_is_the_one_asked_for_or_four_bars(description, bars):
         ("rock at 120, busy hats", 120),
         ("funk", 101),
         ("rock with a fill at 4 bars", 101),
+        ("hats at 60 velocity, 120 bpm", 120),
+        ("swing at 60, 95 bpm", 95),
+        ("funk at 100 beats per minute", 100),
+        ("tempo around 90, funk", 90),
+        ("funk at around 90", 90),
+        ("funk 120", 120),
+        ("rock with a crash at 16 steps", 101),
+        ("boom bap like an 808", 101),
+        ("funk with tempo, 4 bars", 101),
+        ("funk with tempo 4 bars", 101),
     ],
 )
 def test_the_tempo_is_the_one_asked_for_or_the_model_s_choice(description, tempo):
@@ -201,7 +233,17 @@ def test_the_tempo_is_the_one_asked_for_or_the_model_s_choice(description, tempo
 
 @pytest.mark.parametrize(
     "description",
-    ["a 3/4 groove", "jazz in 6/8", "7/8 prog", "a slow waltz", "4/4 rock, then 3/4"],
+    [
+        "a 3/4 groove",
+        "jazz in 6/8",
+        "7/8 prog",
+        "a slow waltz",
+        "4/4 rock, then 3/4",
+        "three-four time",
+        "in 3 / 4",
+        "6 8 time",
+        "jazz in six eight",
+    ],
 )
 def test_other_time_signatures_get_their_own_message(description):
     model = FakeModel(ONE_BAR)
@@ -213,7 +255,18 @@ def test_other_time_signatures_get_their_own_message(description):
 
 
 @pytest.mark.parametrize(
-    "description", ["12 bars of blues", "16-bar rock", "0 bars", "1.5 bars", "sixteen bars"]
+    "description",
+    [
+        "12 bars of blues",
+        "16-bar rock",
+        "0 bars",
+        "1.5 bars",
+        "sixteen bars",
+        "twenty bars",
+        "twenty-four bars",
+        "12 funky bars",
+        "funk, length: 12",
+    ],
 )
 def test_other_lengths_get_their_own_message(description):
     response = ask(FakeModel(ONE_BAR), description)

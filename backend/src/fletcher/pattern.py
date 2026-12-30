@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 STEPS_PER_BAR = 16
 SLOWEST, FASTEST = 30, 300  # tempo, in BPM
+MOST_BARS = 8
 
 Voice = Literal[
     "kick",
@@ -42,7 +43,7 @@ class Pattern(BaseModel):
 
     tempo: float = Field(ge=SLOWEST, le=FASTEST)
     time_signature: Literal["4/4"] = "4/4"
-    bars: int = Field(ge=1, le=8)
+    bars: int = Field(ge=1, le=MOST_BARS)
     hits: tuple[Hit, ...]
 
     @model_validator(mode="after")

@@ -63,7 +63,7 @@ def text_to_pattern(text: str) -> Pattern:
             bars += 1
             position = None
             continue
-        if not value.isascii() or not value.isdigit():
+        if not value.isascii() or not value.isdigit() or len(value) > 3:
             raise UnusableText(f"{token[:40]!r} is not a token")
         number = int(value)
         if kind == "Tempo" and tempo is None and not bars:

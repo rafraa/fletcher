@@ -87,6 +87,23 @@ def test_a_model_that_is_not_installed_gets_a_clear_message(model_server):
     assert len(model_server.requests) == 1
 
 
+@pytest.mark.parametrize(
+    "choice",
+    [
+        {"message": {"content": None}},
+        {"message": {"content": ONE_BAR.removesuffix("99") + "9"}, "finish_reason": "length"},
+    ],
+    ids=["empty", "cut off"],
+)
+def test_an_empty_or_unfinished_reply_is_tried_again(model_server, choice):
+    model_server.answer = (200, json.dumps({"choices": [choice]}))
+
+    response = ask(address_of(model_server))
+
+    assert response.status_code == 502
+    assert len(model_server.requests) == 3
+
+
 @pytest.mark.parametrize("answer", [(500, "out of memory"), (200, "not json"), (200, "{}")])
 def test_a_model_that_fails_gets_a_clear_message(model_server, answer):
     model_server.answer = answer

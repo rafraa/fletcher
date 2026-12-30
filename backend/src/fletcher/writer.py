@@ -2,13 +2,13 @@
 
 import logging
 
-from fletcher.chat import Chat, Message
+from fletcher.chat import Chat, Message, ReplyCutOff
 from fletcher.pattern import Pattern
 from fletcher.remi import UnusableText, text_to_pattern
 from fletcher.request import Request
 
 ATTEMPTS = 3
-LONGEST_BAR = 500  # model tokens; 95% of real bars take fewer than 430
+MOST_TOKENS_PER_BAR = 500  # model tokens; 95% of real bars take fewer than 430
 NO_USABLE_PATTERN = (
     "Fletcher couldn't write a usable pattern this time. Try again, or describe it differently."
 )
@@ -30,10 +30,12 @@ The drums are PitchDrum_36 kick, PitchDrum_38 snare, PitchDrum_42 closed hi-hat,
 hi-hat, PitchDrum_43 low tom, PitchDrum_47 mid tom, PitchDrum_50 high tom, PitchDrum_49 crash and
 PitchDrum_51 ride."""
 
-# (request, reply)
+# (bars, tempo, description, reply)
 EXAMPLES = [
     (
-        "Bars: 1\nTempo: 100\nDescription: simple rock",
+        1,
+        100,
+        "simple rock",
         (
             "Tempo_100 Bar_None "
             "Position_3 PitchDrum_36 Velocity_111 PitchDrum_42 Velocity_91 "
@@ -47,7 +49,9 @@ EXAMPLES = [
         ),
     ),
     (
-        "Bars: 2\nTempo: your choice\nDescription: relaxed hip-hop with ghost notes",
+        2,
+        None,
+        "relaxed hip-hop with ghost notes",
         (
             "Tempo_88 Bar_None "
             "Position_3 PitchDrum_36 Velocity_115 PitchDrum_42 Velocity_83 "
@@ -88,30 +92,37 @@ def write_pattern(request: Request, chat: Chat) -> Pattern:
     messages = _messages(request)
     for attempt in range(1, ATTEMPTS + 1):
         try:
-            return _read_reply(chat(messages, limit=request.bars * LONGEST_BAR, stop="\n"), request)
-        except UnusableText as reason:
+            return _read_reply(
+                chat(messages, limit=request.bars * MOST_TOKENS_PER_BAR, stop="\n"), request
+            )
+        except (UnusableText, ReplyCutOff) as reason:
             log.warning("Attempt %d of %d was unusable: %s", attempt, ATTEMPTS, reason)
     raise NoUsablePattern(NO_USABLE_PATTERN)
 
 
 def _messages(request: Request) -> list[Message]:
-    tempo = "your choice" if request.tempo is None else f"{request.tempo:g}"
     messages: list[Message] = [{"role": "system", "content": INSTRUCTIONS}]
-    for example, reply in EXAMPLES:
-        messages.append({"role": "user", "content": example})
+    for bars, tempo, description, reply in EXAMPLES:
+        messages.append(_ask(bars, tempo, description))
         messages.append({"role": "assistant", "content": reply})
     return [
         *messages,
-        {
-            "role": "user",
-            "content": f"Bars: {request.bars}\nTempo: {tempo}\nDescription: {request.description}",
-        },
+        _ask(request.bars, request.tempo, request.description),
         {"role": "assistant", "content": START},
     ]
 
 
+def _ask(bars: int, tempo: float | None, description: str) -> Message:
+    wanted = "your choice" if tempo is None else f"{tempo:g}"
+    return {
+        "role": "user",
+        "content": f"Bars: {bars}\nTempo: {wanted}\nDescription: {description}",
+    }
+
+
 def _read_reply(reply: str, request: Request) -> Pattern:
     # Some servers send back the start of the reply as well, others only what follows it.
+    reply = reply.lstrip()
     pattern = text_to_pattern(reply if reply.startswith(START) else START + reply)
     if pattern.bars != request.bars:
         raise UnusableText(f"{pattern.bars} bars instead of {request.bars}")

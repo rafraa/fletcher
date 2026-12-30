@@ -7,7 +7,7 @@ under `docs/adr/` and update the row here.
 
 | # | Decision | First choice | Fallback(s), in order | Switch when |
 |---|---|---|---|---|
-| 1 | MIDI as text | REMI (standard tokenizer, via MidiTok) | Our own compact drum format | The model's output quality is too low, sequences are too long for the context window, or generation takes too long (see #3) |
+| 1 | MIDI as text | REMI (MidiTok's token names, read and written by our own code) | Our own compact drum format | The model's output quality is too low, sequences are too long for the context window, or generation takes too long (see #3) |
 | 2 | Base model (all fine-tuned by us) | Qwen3-1.7B and Qwen3-4B, fine-tuned locally; the model is chosen from the test results | 1. Qwen2.5 sizes. 2. Gemma 3 (Google's open models, fine-tuned locally the same way). 3. Last resort: fine-tuning a Gemini model on Google Cloud (Vertex AI) | The Qwen models don't perform well enough on the evaluation, don't fit in 8 GB VRAM for training (even on Kaggle), or replies average more than 2 minutes. Step 3 only if every local option underperforms |
 | 3 | Response time | Replies average up to 2 minutes on the laptop GPU | Streaming (the grid fills in as tokens arrive), a shorter default length, then the compact format (#1) | Waiting feels too long in practice, even under 2 minutes |
 | 4 | Agent LLM | qwen3:4b, local via Ollama | Gemini API free tier, then Groq free tier | The local agent's task success rate is too low, or the two models don't fit in 8 GB of VRAM together |
