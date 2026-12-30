@@ -5,7 +5,7 @@ from collections.abc import Callable
 from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel, ValidationError
 
-from fletcher.audio import Kit, render_loop
+from fletcher.audio import Kit, load_kit, render_loop
 from fletcher.pattern import Pattern
 from fletcher.sample import write_sample_pattern
 
@@ -32,6 +32,7 @@ def create_app(
 ) -> FastAPI:
     """Build the app around whatever turns a description into a pattern, and a drum kit."""
     app = FastAPI(title="Fletcher")
+    kit = kit or load_kit()
 
     @app.post("/api/patterns")
     def create_pattern(request: PatternRequest) -> PatternResponse:

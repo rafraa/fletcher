@@ -5,18 +5,32 @@ import io
 import math
 import wave
 from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+from typing import get_args
 
 import numpy as np
+import soundfile
 
 from fletcher.pattern import STEPS_PER_BAR, Pattern, Voice
 
-SAMPLE_RATE = 44100
+SAMPLE_RATE = 48000
 HIT_VOLUME = 0.5  # leaves room for several hits at once
 LOUDEST = 0.98
 DAMPING = round(0.03 * SAMPLE_RATE)
 
 # For each voice, stereo recordings from the softest strike to the hardest.
 Kit = dict[Voice, list[np.ndarray]]
+
+
+@cache
+def load_kit() -> Kit:
+    """The kit that comes with Fletcher, made by scripts/build_kit.py."""
+    kit: Kit = {}
+    for voice in get_args(Voice):
+        paths = (Path(__file__).parent / "kit").glob(f"{voice.replace(' ', '-')}-?.flac")
+        kit[voice] = [soundfile.read(path, always_2d=True)[0] for path in sorted(paths)]
+    return kit
 
 
 @dataclass(frozen=True)

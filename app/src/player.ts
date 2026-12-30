@@ -29,7 +29,7 @@ export class Player {
     const request = new AbortController()
     this.request = request
     // At the server's sample rate, the loop points fall exactly on samples.
-    this.context ??= new AudioContext({ sampleRate: 44100 })
+    this.context ??= new AudioContext({ sampleRate: 48000 })
     const context = this.context
     try {
       await context.resume()

@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from fletcher.api import create_app
 
-RATE = 44100
+RATE = 48000
 
 
 def click_kit(**tails):
@@ -154,3 +154,40 @@ def test_an_empty_pattern_is_silent():
 
     assert end - start == 2 * RATE
     assert not audio.any()
+
+
+# The kit that comes with Fletcher
+
+
+@pytest.fixture(scope="module")
+def fletcher():
+    return TestClient(create_app())
+
+
+def render_with_own_kit(fletcher, hits):
+    pattern = {"tempo": 120, "bars": 4, "hits": hits}
+    response = fletcher.post("/api/audio", json={"pattern": pattern, "tempo": 120})
+    assert response.status_code == 200, response.text
+    with wave.open(io.BytesIO(response.content)) as wav:
+        audio = np.frombuffer(wav.readframes(wav.getnframes()), "<i2").reshape(-1, 2) / 32767
+    lead_in = round(0.0625 * RATE)
+    return np.abs(audio[lead_in:]).max(axis=1)
+
+
+@pytest.mark.parametrize("velocity", [10, 60, 127])
+@pytest.mark.parametrize("voice", list(click_kit()))
+def test_every_voice_sounds_at_the_moment_it_is_hit(fletcher, voice, velocity):
+    level = render_with_own_kit(fletcher, [hit(voice, 4, velocity)])
+
+    heard = np.argmax(level > level[: 2 * RATE].max() / 4) / RATE
+    assert heard == pytest.approx(0.5, abs=0.005)
+
+
+@pytest.mark.parametrize("voice", list(click_kit()))
+def test_harder_hits_are_louder_on_every_voice(fletcher, voice):
+    velocities = (10, 30, 50, 70, 90, 110, 127)
+    peaks = [
+        render_with_own_kit(fletcher, [hit(voice, 0, v)])[: RATE // 2].max() for v in velocities
+    ]
+
+    assert (np.diff(peaks) > 0).all()
