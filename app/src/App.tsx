@@ -1,0 +1,87 @@
+import { useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react'
+import { requestPattern } from './api'
+import { PatternGrid } from './PatternGrid'
+import type { Pattern } from './pattern'
+
+const wide = window.matchMedia('(min-width: 60rem)')
+
+function useWideScreen() {
+  return useSyncExternalStore(
+    (onChange) => {
+      wide.addEventListener('change', onChange)
+      return () => wide.removeEventListener('change', onChange)
+    },
+    () => wide.matches,
+  )
+}
+
+export default function App() {
+  const [description, setDescription] = useState('')
+  const [pattern, setPattern] = useState<Pattern | null>(null)
+  const [writing, setWriting] = useState(false)
+  const [error, setError] = useState('')
+  const barsPerLine = useWideScreen() ? 2 : 1
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (writing) return
+    setWriting(true)
+    setError('')
+    try {
+      setPattern(await requestPattern(description))
+    } catch (problem) {
+      setError((problem as Error).message)
+    } finally {
+      setWriting(false)
+    }
+  }
+
+  function submitOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+    event.preventDefault()
+    event.currentTarget.form?.requestSubmit()
+  }
+
+  return (
+    <main>
+      <h1>Fletcher</h1>
+      <form onSubmit={submit}>
+        <label htmlFor="description">Describe a drum part</label>
+        <textarea
+          id="description"
+          rows={2}
+          placeholder="Busy hats, laid-back funk at 96 BPM"
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+          onKeyDown={submitOnEnter}
+          aria-invalid={error !== ''}
+          aria-describedby="problem"
+        />
+        <button type="submit" aria-disabled={writing}>
+          {writing ? 'Writing pattern…' : 'Write pattern'}
+        </button>
+        <p id="problem" className="problem" role="alert">
+          {error}
+        </p>
+      </form>
+
+      <section aria-label="Pattern" aria-busy={writing}>
+        <p className="facts" role="status">
+          {writing && 'Writing pattern…'}
+          {!writing && pattern && `${pattern.bars} bars of ${pattern.time_signature} at ${pattern.tempo} BPM`}
+          {!writing && !pattern && 'Your pattern will appear here'}
+        </p>
+        <p className="reading">
+          {pattern
+            ? 'This is a sample. Fletcher doesn’t write from your description yet.'
+            : 'For now, every description gets the same sample.'}
+        </p>
+        <PatternGrid pattern={pattern} barsPerLine={barsPerLine} />
+        <p className="reading key">
+          Each line is a step. Marks left of a line are played early, marks right of it late. Bigger marks are played
+          harder.
+        </p>
+      </section>
+    </main>
+  )
+}
