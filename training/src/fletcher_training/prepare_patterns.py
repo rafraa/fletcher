@@ -26,10 +26,9 @@ import mido
 import numpy as np
 from fletcher.pattern import MOST_BARS, STEPS_PER_BAR, Hit, Pattern, Voice
 
+from fletcher_training.dataset import SEALED, SPLITS, DatasetPattern
 from fletcher_training.triplets import CLEARLY_TRIPLET, triplet_score
 
-SPLITS = ("train", "validation")
-SEALED = "test"
 TRIPLET = "triplet grid"
 LENGTHS = range(1, MOST_BARS + 1)
 STEPS_PER_BEAT = STEPS_PER_BAR // 4
@@ -113,13 +112,13 @@ def prepare(dataset: Path, output: Path) -> dict:
                     continue
                 for first_bar, pattern in _cut(performance, float(row["bpm"])):
                     lengths[pattern.bars] += 1
-                    line = {
-                        "performance": performance.performance,
-                        "first_bar": first_bar,
-                        "style": performance.style,
-                        "pattern": pattern.model_dump(),
-                    }
-                    file.write(json.dumps(line, separators=(",", ":")) + "\n")
+                    one = DatasetPattern(
+                        performance=performance.performance,
+                        first_bar=first_bar,
+                        style=performance.style,
+                        pattern=pattern,
+                    )
+                    file.write(one.model_dump_json() + "\n")
         report[split] = _count(opened, lengths)
         performances += opened
     sealed = sum(row["split"] == SEALED for row in rows)

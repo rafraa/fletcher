@@ -95,3 +95,8 @@ def text_to_pattern(text: str) -> Pattern:
         problem = error.errors()[0]
         where = ".".join(map(str, problem["loc"])) or "pattern"
         raise UnusableText(f"{where}: {problem['msg']}") from error
+
+
+def as_text_holds_it(pattern: Pattern) -> Pattern:
+    """The pattern with its microtiming, velocities and tempo rounded to what the text can hold."""
+    return text_to_pattern(pattern_to_text(pattern))

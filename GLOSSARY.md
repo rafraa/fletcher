@@ -40,7 +40,7 @@ _Avoid_: Offset, timing error, swing
 A snare hit much softer than the main snare hits of the same pattern, adding texture between them.
 
 **Density**:
-How many steps a voice plays per bar. A voice is **busy** or **sparse** when its density is clearly above or below what drummers usually play.
+How many steps a voice, or a group of voices such as the hi-hats, plays per bar. It is **busy** or **sparse** when that is clearly above or below what drummers usually play.
 _Avoid_: Complexity, intensity
 
 **Swing**:

@@ -12,11 +12,9 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from fletcher.measure import PARTS, Limits, load_limits, measure, words
+from fletcher.measure import DESCRIBED, Limits, load_limits, measure, words
 
-from fletcher_training.dataset import read_patterns
-
-SPLITS = ("train", "validation")
+from fletcher_training.dataset import SPLITS, read_patterns
 
 # How people say the dataset's styles. A style is "primary" or "primary/secondary".
 PRIMARY = {
@@ -130,10 +128,10 @@ def describe(facts: dict) -> str:
     details = []
     if "sixteenths" in facts:
         details.append(f"{facts['sixteenths']} sixteenths")
-    for part in PARTS:
-        if part in facts:
-            article = "" if part.endswith("s") else "a "
-            details.append(f"{article}{facts[part]} {part}")
+    for name in DESCRIBED:
+        if name in facts:
+            article = "" if name.endswith("s") else "a "
+            details.append(f"{article}{facts[name]} {name}")
     if "ghost notes" in facts:
         details.append(
             {"many": "lots of ghost notes", "some": "some ghost notes"}[facts["ghost notes"]]

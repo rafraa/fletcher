@@ -7,6 +7,7 @@ explained in docs/research/v0.1-words-and-limits.md.
 
 from functools import cache
 from pathlib import Path
+from typing import get_args
 
 from pydantic import BaseModel, ConfigDict
 
@@ -14,11 +15,13 @@ from fletcher.pattern import STEPS_PER_BAR, Hit, Pattern, Voice
 
 STEPS_PER_BEAT = STEPS_PER_BAR // 4
 
-PARTS: dict[str, tuple[Voice, ...]] = {
+# The voices, and groups of voices, that a description talks about.
+DESCRIBED: dict[str, tuple[Voice, ...]] = {
     "kick": ("kick",),
     "snare": ("snare",),
     "hi-hats": ("closed hi-hat", "open hi-hat"),
     "ride": ("ride",),
+    "crash": ("crash",),
     "toms": ("low tom", "mid tom", "high tom"),
 }
 # How strong each step of a bar is: 0 for the first beat, down to -4 between eighth notes
@@ -28,6 +31,11 @@ STRENGTH = (0, -4, -3, -4, -2, -4, -3, -4, -1, -4, -3, -4, -2, -4, -3, -4)
 # Fewer hits than these say too little about timing.
 FEWEST_FOR_TIMING = 6
 FEWEST_FOR_SWING = 4
+FEWEST_FOR_SYNCOPATION = 3  # per bar
+# A cymbal hit less often than every other beat is an accent. It doesn't keep time.
+FEWEST_FOR_LEAD_CYMBAL = 2  # per bar
+# A crash every few bars is usual, which would make a single crash in one bar busy.
+NEVER_BUSY_UP_TO = 1  # per bar
 
 Range = tuple[float, float]
 
@@ -39,17 +47,22 @@ class Limits(BaseModel):
     """A snare hit is a ghost note up to this share of the pattern's hardest snare hit."""
     normal_timing: dict[str, float]
     """How late hits usually are, in milliseconds, on the "beat" and on the "off-beat" eighth."""
-    low_high: dict[str, Range]
+    usual: dict[str, Range]
+    """The usual range of each measurement. Below or above it, the pattern gets a word."""
+    on_top: Range
+    """Timing in this range is right on the beat."""
+    straight: Range
+    """Swing in this range is none at all."""
 
 
 class Measurements(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     density: dict[str, float]
-    """For each part, the number of steps it plays per bar. A flam counts once."""
+    """Steps played per bar, for each voice, all hi-hats and all toms. A flam counts once."""
     ghost_notes: float
     """Per bar."""
-    syncopation: float
+    syncopation: float | None
     """Per bar: how much stronger the beats are that kick and snare skip after a weaker hit."""
     timing_ms: float | None
     """How late the hits on eighth notes are compared with normal playing. Negative is early."""
@@ -63,11 +76,14 @@ def load_limits(path: Path = Path(__file__).parent / "limits.json") -> Limits:
 
 
 def measure(pattern: Pattern, limits: Limits) -> Measurements:
-    ghosts = _ghost_notes(pattern, limits)
+    ghosts = {
+        step for step, level in snare_levels(pattern).items() if level <= limits.ghost_softness
+    }
+    groups = {voice: (voice,) for voice in get_args(Voice)} | DESCRIBED
     return Measurements(
         density={
-            part: len({hit.step for hit in pattern.hits if hit.voice in voices}) / pattern.bars
-            for part, voices in PARTS.items()
+            name: len({hit.step for hit in pattern.hits if hit.voice in voices}) / pattern.bars
+            for name, voices in groups.items()
         },
         ghost_notes=len(ghosts) / pattern.bars,
         syncopation=_syncopation(pattern, ghosts),
@@ -78,34 +94,42 @@ def measure(pattern: Pattern, limits: Limits) -> Measurements:
 
 def words(measurements: Measurements, limits: Limits) -> dict[str, str]:
     """What stands out, by name. Anything ordinary is left out."""
-    found = {}
 
     def side(name: str, value: float | None) -> str | None:
         """Which side of its usual range the value is on, or None inside it or without one."""
-        if value is None or name not in limits.low_high:
+        if value is None or name not in limits.usual:
             return None
-        low, high = limits.low_high[name]
+        low, high = limits.usual[name]
         return "low" if value < low else "high" if value > high else None
 
-    timing = side("timing", measurements.timing_ms)
-    if timing:
+    def within(value: float | None, limit: Range) -> bool:
+        return value is not None and limit[0] <= value <= limit[1]
+
+    found = {}
+    if timing := side("timing", measurements.timing_ms):
         found["feel"] = {"low": "pushed", "high": "laid-back"}[timing]
-    elif measurements.timing_ms is not None and "on top" in limits.low_high:
-        low, high = limits.low_high["on top"]
-        if low <= measurements.timing_ms <= high:
-            found["feel"] = "on top"
-    if sixteenths := side("swing", measurements.swing):
-        found["sixteenths"] = {"low": "straight", "high": "swung"}[sixteenths]
+    elif within(measurements.timing_ms, limits.on_top):
+        found["feel"] = "on top"
+    if side("swing", measurements.swing) == "high":
+        found["sixteenths"] = "swung"
+    elif within(measurements.swing, limits.straight):
+        found["sixteenths"] = "straight"
     if side("syncopation", measurements.syncopation) == "high":
         found["syncopation"] = "syncopated"
-    if measurements.density["ride"] > measurements.density["hi-hats"]:
+    ride = measurements.density["ride"]
+    if ride > measurements.density["hi-hats"] and ride >= FEWEST_FOR_LEAD_CYMBAL:
         found["lead cymbal"] = "ride"
-    for part, density in measurements.density.items():
-        if density and (amount := side(part, density)):
-            found[part] = {"low": "sparse", "high": "busy"}[amount]
-    if "ghost notes" in limits.low_high and side("ghost notes", measurements.ghost_notes) != "low":
-        many = side("ghost notes", measurements.ghost_notes) == "high"
-        found["ghost notes"] = "many" if many else "some"
+    for name in DESCRIBED:
+        density = measurements.density[name]
+        amount = side(name, density)
+        if density and amount == "low":
+            found[name] = "sparse"
+        elif density > NEVER_BUSY_UP_TO and amount == "high":
+            found[name] = "busy"
+    if measurements.ghost_notes:
+        amount = side("ghost notes", measurements.ghost_notes)
+        if amount != "low":
+            found["ghost notes"] = "many" if amount == "high" else "some"
     return found
 
 
@@ -118,26 +142,29 @@ def place(hit: Hit) -> str | None:
     return {0: "beat", STEPS_PER_BEAT // 2: "off-beat"}.get(hit.step % STEPS_PER_BEAT)
 
 
-def softness(pattern: Pattern) -> list[tuple[Hit, float]]:
-    """Each snare hit, with its velocity as a share of the hardest one in the pattern."""
-    snare = [hit for hit in pattern.hits if hit.voice == "snare"]
-    hardest = max((hit.velocity for hit in snare), default=0)
-    return [(hit, hit.velocity / hardest) for hit in snare]
+def snare_levels(pattern: Pattern) -> dict[int, float]:
+    """For each step with a snare hit, its loudest one as a share of the loudest in the pattern."""
+    loudest: dict[int, int] = {}
+    for hit in pattern.hits:
+        if hit.voice == "snare":
+            loudest[hit.step] = max(hit.velocity, loudest.get(hit.step, 0))
+    top = max(loudest.values(), default=0)
+    return {step: velocity / top for step, velocity in loudest.items()}
 
 
-def _ghost_notes(pattern: Pattern, limits: Limits) -> list[Hit]:
-    return [hit for hit, share in softness(pattern) if share <= limits.ghost_softness]
-
-
-def _syncopation(pattern: Pattern, ghosts: list[Hit]) -> float:
+def _syncopation(pattern: Pattern, ghosts: set[int]) -> float | None:
     steps = sorted(
-        {hit.step for hit in pattern.hits if hit.voice in ("kick", "snare") and hit not in ghosts}
+        {
+            hit.step
+            for hit in pattern.hits
+            if hit.voice == "kick" or (hit.voice == "snare" and hit.step not in ghosts)
+        }
     )
-    if not steps:
-        return 0.0
+    if len(steps) < FEWEST_FOR_SYNCOPATION * pattern.bars:
+        return None
     length = pattern.bars * STEPS_PER_BAR
     total = 0
-    # The pattern is a loop, so the last hit is followed by the first one.
+    # The pattern repeats, so the last hit is followed by the first one.
     for step, following in zip(steps, [*steps[1:], steps[0] + length], strict=True):
         skipped = [STRENGTH[rest % STEPS_PER_BAR] for rest in range(step + 1, following)]
         total += max(0, max(skipped, default=-4) - STRENGTH[step % STEPS_PER_BAR])
