@@ -75,9 +75,9 @@ export default function App() {
           {!writing && !pattern && 'Your pattern will appear here'}
         </p>
         <p className="reading">
-          {pattern
-            ? 'This is a sample. Fletcher doesn’t write from your description yet.'
-            : 'For now, every description gets the same sample.'}
+          {writing && 'This can take a minute.'}
+          {!writing && pattern && 'The model hasn’t been trained on drums yet, so expect rough results.'}
+          {!writing && !pattern && 'Say a style and a feel. You can also give a tempo and a length of 1 to 8 bars.'}
         </p>
         {pattern && <Playback key={written} pattern={pattern} />}
         <PatternGrid pattern={pattern} barsPerLine={barsPerLine} />

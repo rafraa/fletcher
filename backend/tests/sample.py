@@ -1,4 +1,4 @@
-"""A fixed sample pattern, used until a model writes the patterns."""
+"""A pattern that uses all nine voices, ghost notes and a flam."""
 
 from fletcher.pattern import STEPS_PER_BAR, Hit, Pattern, Voice
 
@@ -54,12 +54,14 @@ _FILL_BAR: _Hits = [
 ]
 
 
-def write_sample_pattern(description: str) -> Pattern:
-    """Return the same laid-back pattern for every description."""
-    bars = [_GROOVE, _GROOVE, _RIDE_BAR, _FILL_BAR]
-    hits = [
+_BARS = [_GROOVE, _GROOVE, _RIDE_BAR, _FILL_BAR]
+
+SAMPLE = Pattern(
+    tempo=96,
+    bars=len(_BARS),
+    hits=tuple(
         Hit(voice=voice, step=bar * STEPS_PER_BAR + step, microtiming=timing, velocity=velocity)
-        for bar, bar_hits in enumerate(bars)
+        for bar, bar_hits in enumerate(_BARS)
         for voice, step, timing, velocity in bar_hits
-    ]
-    return Pattern(tempo=96, bars=len(bars), hits=tuple(hits))
+    ),
+)

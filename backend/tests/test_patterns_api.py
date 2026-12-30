@@ -1,105 +1,224 @@
-"""Tests for the web API: what a client sends and what comes back."""
+"""Tests for writing patterns through the web API, with a fake model behind it."""
 
 import pytest
 from fastapi.testclient import TestClient
+from sample import SAMPLE
 
 from fletcher.api import create_app
-from fletcher.pattern import Hit, Pattern
+from fletcher.remi import pattern_to_text
 
-VOICES = {
-    "kick",
-    "snare",
-    "closed hi-hat",
-    "open hi-hat",
-    "low tom",
-    "mid tom",
-    "high tom",
-    "crash",
-    "ride",
+ONE_BAR = "Tempo_100 Bar_None Position_3 PitchDrum_36 Velocity_99"
+
+
+class FakeModel:
+    """Gives scripted replies, repeating the last one, and remembers what it was asked."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.asked = []
+
+    def __call__(self, messages):
+        self.asked.append(messages)
+        return self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+
+
+def ask(model, description="funk, 1 bar"):
+    client = TestClient(create_app(chat=model))
+    return client.post("/api/patterns", json={"description": description})
+
+
+def written(text, description="funk, 1 bar"):
+    response = ask(FakeModel(text), description)
+    assert response.status_code == 200, response.text
+    return response.json()["pattern"]
+
+
+# From the model's text to a pattern
+
+
+def test_the_model_s_text_becomes_the_pattern():
+    # A bar has 96 positions, 6 to a step. The first step is at 3, so that early hits fit before it.
+    text = (
+        "Tempo_100 Bar_None Position_3 PitchDrum_36 Velocity_99 PitchDrum_42 Velocity_63 "
+        "Position_28 PitchDrum_38 Velocity_91 Bar_None Position_1 PitchDrum_49 Velocity_127"
+    )
+
+    pattern = written(text, "funk, 2 bars")
+
+    assert (pattern["tempo"], pattern["time_signature"], pattern["bars"]) == (100, "4/4", 2)
+    hits = [(h["voice"], h["step"], h["microtiming"], h["velocity"]) for h in pattern["hits"]]
+    assert hits == [
+        ("kick", 0, 0, 99),
+        ("closed hi-hat", 0, 0, 63),
+        ("snare", 4, pytest.approx(1 / 6), 91),
+        ("crash", 16, pytest.approx(-1 / 3), 127),
+    ]
+
+
+def test_a_pattern_written_as_text_reads_back_as_the_same_pattern():
+    pattern = written(pattern_to_text(SAMPLE), "funk")
+
+    assert (pattern["tempo"], pattern["bars"]) == (96, 4)
+
+    def in_order(hits):
+        return sorted(hits, key=lambda h: (h["step"], h["voice"], h["velocity"]))
+
+    before, after = in_order(SAMPLE.model_dump()["hits"]), in_order(pattern["hits"])
+    assert len(after) == 63
+    for a, b in zip(before, after, strict=True):
+        assert (a["voice"], a["step"]) == (b["voice"], b["step"])
+        assert a["microtiming"] == pytest.approx(b["microtiming"], abs=1 / 12 + 0.001)
+        assert a["velocity"] == pytest.approx(b["velocity"], abs=2)
+
+
+UNUSABLE = {
+    "chat": "Sure! Here is a funky pattern.",
+    "nothing": "",
+    "no tempo": "Bar_None Position_3 PitchDrum_36 Velocity_99",
+    "impossible tempo": ONE_BAR.replace("Tempo_100", "Tempo_900"),
+    "no hits": "Tempo_100 Bar_None",
+    "no bar": "Tempo_100 Position_3 PitchDrum_36 Velocity_99",
+    "no position": "Tempo_100 Bar_None PitchDrum_36 Velocity_99",
+    "position outside the bar": ONE_BAR.replace("Position_3", "Position_96"),
+    "unknown drum": ONE_BAR.replace("PitchDrum_36", "PitchDrum_60"),
+    "no velocity": "Tempo_100 Bar_None Position_3 PitchDrum_36",
+    "impossible velocity": ONE_BAR.replace("Velocity_99", "Velocity_128"),
+    "too long": ONE_BAR + " Bar_None",
+    "a tempo in the middle": ONE_BAR + " Tempo_100",
 }
 
 
-@pytest.fixture
-def client():
-    return TestClient(create_app())
+@pytest.mark.parametrize("text", UNUSABLE.values(), ids=UNUSABLE.keys())
+def test_an_unusable_reply_is_tried_again(text):
+    model = FakeModel(text, ONE_BAR)
 
-
-def client_with(writer):
-    return TestClient(create_app(write_pattern=writer))
-
-
-def test_a_description_returns_a_four_bar_pattern_in_4_4(client):
-    response = client.post("/api/patterns", json={"description": "laid-back funk"})
+    response = ask(model)
 
     assert response.status_code == 200
-    pattern = response.json()["pattern"]
-    assert pattern["time_signature"] == "4/4"
-    assert pattern["bars"] == 4
-    assert pattern["tempo"] > 0
-    assert {hit["voice"] for hit in pattern["hits"]} == VOICES
-    assert all(0 <= hit["step"] < 64 for hit in pattern["hits"])
-    assert all(1 <= hit["velocity"] <= 127 for hit in pattern["hits"])
-    assert all(-0.5 <= hit["microtiming"] < 0.5 for hit in pattern["hits"])
+    assert len(response.json()["pattern"]["hits"]) == 1
+    assert len(model.asked) == 2
+
+
+def test_after_three_unusable_replies_there_is_a_clear_message():
+    model = FakeModel("la la la")
+
+    response = ask(model)
+
+    assert len(model.asked) == 3
+    assert response.status_code == 502
+    assert response.json()["detail"] == (
+        "Fletcher couldn't write a usable pattern this time. Try again, or describe it differently."
+    )
+
+
+def test_the_same_description_can_give_a_different_pattern_each_time():
+    client = TestClient(create_app(chat=FakeModel(ONE_BAR, ONE_BAR.replace("36", "38"))))
+
+    first, second = (
+        client.post("/api/patterns", json={"description": "funk, 1 bar"}).json()["pattern"]
+        for _ in range(2)
+    )
+
+    assert first != second
+
+
+# What the description asks for
 
 
 @pytest.mark.parametrize("description", ["", "   \n"])
-def test_an_empty_description_returns_a_clear_message(client, description):
-    response = client.post("/api/patterns", json={"description": description})
+def test_an_empty_description_returns_a_clear_message(description):
+    response = ask(FakeModel(ONE_BAR), description)
 
     assert response.status_code == 422
     assert response.json()["detail"] == "Describe the pattern you want, for example: laid-back funk"
 
 
-KICK = {"voice": "kick", "step": 0, "velocity": 100}
+def bars_of(count, tempo=100):
+    return f"Tempo_{tempo} " + " ".join(["Bar_None Position_3 PitchDrum_36 Velocity_99"] * count)
 
 
 @pytest.mark.parametrize(
-    "unsupported",
+    ("description", "bars"),
     [
-        {"bars": 0},
-        {"bars": 9},
-        {"time_signature": "3/4"},
-        {"tempo": 0},
-        {"hits": [KICK | {"voice": "cowbell"}]},
-        {"hits": [KICK | {"step": -1}]},
-        {"hits": [KICK | {"step": 16}]},
-        {"hits": [KICK | {"velocity": 0}]},
-        {"hits": [KICK | {"velocity": 128}]},
-        {"hits": [KICK | {"microtiming": 0.5}]},
-        {"hits": [KICK | {"microtiming": -0.6}]},
+        ("laid-back funk", 4),
+        ("funk, 2 bars", 2),
+        ("a 2-bar funk pattern", 2),
+        ("Two bars of funk", 2),
+        ("1 bar of rock", 1),
+        ("eight-bar rock", 8),
+        ("3 measures of jazz", 3),
+        ("rock with a crash every 2 bars", 4),
+        ("8 bars of rock with a crash every 2 bars", 8),
+        ("rock with a fill in the last 2 bars", 4),
     ],
-    ids=str,
 )
-def test_an_unsupported_pattern_is_an_error_and_never_returned(unsupported):
-    one_bar = {"tempo": 100, "bars": 1, "hits": [KICK]}
-    client = client_with(lambda _: Pattern.model_validate(one_bar | unsupported))
+def test_the_length_is_the_one_asked_for_or_four_bars(description, bars):
+    model = FakeModel(bars_of(bars + 1 if bars < 8 else 7), bars_of(bars))
 
-    response = client.post("/api/patterns", json={"description": "anything"})
+    response = ask(model, description)
 
-    assert response.status_code == 502
-    assert response.json()["detail"] == "Fletcher wrote a pattern it can't use. Try again."
-
-
-@pytest.mark.parametrize("bars", [1, 8])
-def test_the_shortest_and_longest_patterns_are_returned(bars):
-    last = Hit(voice="ride", step=bars * 16 - 1, microtiming=-0.5, velocity=1)
-    client = client_with(lambda _: Pattern(tempo=60, bars=bars, hits=(last,)))
-
-    pattern = client.post("/api/patterns", json={"description": "anything"}).json()["pattern"]
-
-    assert pattern["bars"] == bars
-    assert pattern["hits"] == [
-        {"voice": "ride", "step": bars * 16 - 1, "microtiming": -0.5, "velocity": 1}
-    ]
+    assert response.json()["pattern"]["bars"] == bars
+    assert len(model.asked) == 2
 
 
-def test_two_hits_of_one_voice_can_share_a_step():
-    flam = (
-        Hit(voice="snare", step=4, microtiming=-0.2, velocity=40),
-        Hit(voice="snare", step=4, microtiming=0.1, velocity=110),
-    )
-    client = client_with(lambda _: Pattern(tempo=90, bars=1, hits=flam))
+@pytest.mark.parametrize(
+    ("description", "tempo"),
+    [
+        ("funk at 92 BPM", 92),
+        ("funk, 92bpm", 92),
+        ("92.5 bpm funk", 92.5),
+        ("bpm: 140, punk", 140),
+        ("rock with a tempo of 75", 75),
+        ("rock at 120, busy hats", 120),
+        ("funk", 101),
+        ("rock with a fill at 4 bars", 101),
+    ],
+)
+def test_the_tempo_is_the_one_asked_for_or_the_model_s_choice(description, tempo):
+    bars = 4
+    assert written(bars_of(bars, tempo=101), description)["tempo"] == tempo
 
-    pattern = client.post("/api/patterns", json={"description": "a flam"}).json()["pattern"]
 
-    assert [hit["velocity"] for hit in pattern["hits"]] == [40, 110]
+@pytest.mark.parametrize(
+    "description",
+    ["a 3/4 groove", "jazz in 6/8", "7/8 prog", "a slow waltz", "4/4 rock, then 3/4"],
+)
+def test_other_time_signatures_get_their_own_message(description):
+    model = FakeModel(ONE_BAR)
+    response = ask(model, description)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Fletcher only writes in 4/4 for now."
+    assert not model.asked
+
+
+@pytest.mark.parametrize(
+    "description", ["12 bars of blues", "16-bar rock", "0 bars", "1.5 bars", "sixteen bars"]
+)
+def test_other_lengths_get_their_own_message(description):
+    response = ask(FakeModel(ONE_BAR), description)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Fletcher writes whole patterns of 1 to 8 bars."
+
+
+@pytest.mark.parametrize("description", ["rock at 20 BPM", "speed metal, 400 bpm"])
+def test_a_tempo_out_of_range_gets_its_own_message(description):
+    response = ask(FakeModel(ONE_BAR), description)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Choose a tempo from 30 to 300 BPM."
+
+
+def test_the_model_is_told_the_description_the_length_and_the_tempo():
+    model = FakeModel(bars_of(2))
+
+    ask(model, "busy hats, two bars at 92 BPM")
+
+    [messages] = model.asked
+    assert [message["role"] for message in messages][0] == "system"
+    assert messages[-1]["role"] == "user"
+    request = messages[-1]["content"]
+    assert "busy hats, two bars at 92 BPM" in request
+    assert "Bars: 2" in request
+    assert "Tempo: 92" in request
