@@ -37,7 +37,18 @@ How far a hit lands ahead of or behind its step.
 _Avoid_: Offset, timing error, swing
 
 **Ghost note**:
-A very soft snare hit that adds texture between the main hits.
+A snare hit much softer than the main snare hits of the same pattern, adding texture between them.
+
+**Density**:
+How many steps a voice plays per bar. A voice is **busy** or **sparse** when its density is clearly above or below what drummers usually play.
+_Avoid_: Complexity, intensity
+
+**Swing**:
+How late the sixteenths between eighth notes are played. With none, the sixteenths are **straight**.
+_Avoid_: Shuffle (a style), groove, feel
+
+**Syncopation**:
+Kick and snare hits on weak steps, followed by silence where the stronger beat would be.
 
 **Fill**:
 A short passage, usually the last beat or bar before a new section, that breaks from the repeating pattern.
@@ -52,7 +63,7 @@ The genre label of a pattern, such as rock, funk, jazz or hip-hop.
 _Avoid_: Genre tag, category
 
 **Feel**:
-A description of a groove's timing character: laid-back (behind the beat), on top, or pushed (ahead of the beat).
+A description of a groove's timing character: laid-back (behind the beat), on top (right on the beat), or pushed (ahead of the beat). The beat is where drummers normally play it, which is slightly early.
 
 ## Requests
 
