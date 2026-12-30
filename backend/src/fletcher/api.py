@@ -7,12 +7,11 @@ from pydantic import BaseModel, ValidationError
 
 from fletcher.audio import Kit, load_kit, render_loop
 from fletcher.midi import write_midi
-from fletcher.pattern import Pattern
+from fletcher.pattern import FASTEST, SLOWEST, Pattern
 from fletcher.sample import write_sample_pattern
 
 EMPTY_DESCRIPTION = "Describe the pattern you want, for example: laid-back funk"
 UNUSABLE_PATTERN = "Fletcher wrote a pattern it can't use. Try again."
-SLOWEST, FASTEST = 30, 300
 
 
 class PatternRequest(BaseModel):

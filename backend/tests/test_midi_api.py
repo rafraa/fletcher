@@ -8,6 +8,18 @@ from fastapi.testclient import TestClient
 
 from fletcher.api import create_app
 
+NOTES = {
+    "kick": 36,
+    "snare": 38,
+    "closed hi-hat": 42,
+    "open hi-hat": 46,
+    "low tom": 43,
+    "mid tom": 47,
+    "high tom": 50,
+    "crash": 49,
+    "ride": 51,
+}
+
 
 def hit(voice, step, velocity=100, microtiming=0.0):
     return {"voice": voice, "step": step, "velocity": velocity, "microtiming": microtiming}
@@ -49,20 +61,9 @@ def test_hits_keep_their_place_microtiming_and_velocity():
 
 
 def test_every_voice_uses_its_standard_drum_note_on_the_drum_channel():
-    notes = {
-        "kick": 36,
-        "snare": 38,
-        "closed hi-hat": 42,
-        "open hi-hat": 46,
-        "low tom": 43,
-        "mid tom": 47,
-        "high tom": 50,
-        "crash": 49,
-        "ride": 51,
-    }
-    midi = export([hit(voice, step) for step, voice in enumerate(notes)])
+    midi = export([hit(voice, step) for step, voice in enumerate(NOTES)])
 
-    assert [note for _, note, _ in strikes(midi)] == list(notes.values())
+    assert [note for _, note, _ in strikes(midi)] == list(NOTES.values())
     assert {m.channel for _, m in events(midi) if m.type.startswith("note_")} == {9}
 
 
@@ -91,7 +92,7 @@ def test_an_early_first_hit_gets_an_empty_bar_in_front_to_land_in():
     assert list(events(midi))[-1][0] == 8
 
 
-def test_every_note_ends_before_the_same_drum_is_hit_again():
+def test_every_note_ends_before_the_same_voice_is_hit_again():
     flam = [hit("snare", 4, 40, -0.1), hit("snare", 4, 100, 0.05), hit("snare", 5)]
     sounding = set()
     for _, message in events(export(flam)):
@@ -106,17 +107,7 @@ def test_every_note_ends_before_the_same_drum_is_hit_again():
 def test_reading_the_file_back_gives_the_same_pattern():
     client = TestClient(create_app())
     pattern = client.post("/api/patterns", json={"description": "funk"}).json()["pattern"]
-    names = {
-        36: "kick",
-        38: "snare",
-        42: "closed hi-hat",
-        46: "open hi-hat",
-        43: "low tom",
-        47: "mid tom",
-        50: "high tom",
-        49: "crash",
-        51: "ride",
-    }
+    names = {note: voice for voice, note in NOTES.items()}
 
     midi = export(pattern["hits"], pattern["tempo"], pattern["bars"])
 
@@ -128,4 +119,24 @@ def test_reading_the_file_back_gives_the_same_pattern():
         read.append((names[note], step, velocity, pytest.approx(steps - step, abs=0.005)))
     written = [(h["voice"], h["step"], h["velocity"], h["microtiming"]) for h in pattern["hits"]]
     assert len(written) == 63
+    [tempo] = [m.tempo for _, m in events(midi) if m.type == "set_tempo"]
+    assert mido.tempo2bpm(tempo) == pytest.approx(pattern["tempo"], abs=0.001)
+    assert (list(events(midi))[-1][0] - start) / 4 == pattern["bars"]
     assert sorted(written) == sorted(read, key=lambda h: h[:3])
+
+
+def test_a_very_late_hit_still_reads_back_on_its_own_step():
+    [(position, _, _)] = strikes(export([hit("kick", 15, microtiming=0.4999)]))
+
+    assert 15.49 < position * 4 < 15.5
+
+
+@pytest.mark.parametrize("tempo", [3, 29.9, 300.1, 1e9])
+def test_a_pattern_whose_tempo_cannot_be_played_is_refused(tempo):
+    pattern = {"tempo": tempo, "bars": 1, "hits": []}
+
+    response = TestClient(create_app(), raise_server_exceptions=False).post(
+        "/api/midi", json=pattern
+    )
+
+    assert response.status_code == 422

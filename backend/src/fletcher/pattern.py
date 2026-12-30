@@ -5,6 +5,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 STEPS_PER_BAR = 16
+SLOWEST, FASTEST = 30, 300  # tempo, in BPM
 
 Voice = Literal[
     "kick",
@@ -39,7 +40,7 @@ class Pattern(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    tempo: float = Field(gt=0)
+    tempo: float = Field(ge=SLOWEST, le=FASTEST)
     time_signature: Literal["4/4"] = "4/4"
     bars: int = Field(ge=1, le=8)
     hits: tuple[Hit, ...]

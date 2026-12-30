@@ -4,7 +4,7 @@ import io
 
 import mido
 
-from fletcher.pattern import STEPS_PER_BAR, Pattern, Voice
+from fletcher.pattern import STEPS_PER_BAR, Hit, Pattern, Voice
 
 # General MIDI drum notes, the same ones the training data is reduced to.
 NOTES: dict[Voice, int] = {
@@ -31,7 +31,7 @@ def write_midi(pattern: Pattern) -> bytes:
     step, the pattern starts one bar in. A marker shows where.
     """
     strikes = sorted(
-        (round((hit.step + hit.microtiming) * TICKS_PER_STEP), NOTES[hit.voice], hit.velocity)
+        (hit.step * TICKS_PER_STEP + _ticks_off_step(hit), NOTES[hit.voice], hit.velocity)
         for hit in pattern.hits
     )
     start = TICKS_PER_BAR if strikes and strikes[0][0] < 0 else 0
@@ -61,3 +61,8 @@ def write_midi(pattern: Pattern) -> bytes:
     buffer = io.BytesIO()
     midi.save(file=buffer)
     return buffer.getvalue()
+
+
+def _ticks_off_step(hit: Hit) -> int:
+    """Microtiming in ticks, kept under half a step late so that the hit still belongs to its step."""
+    return min(round(hit.microtiming * TICKS_PER_STEP), TICKS_PER_STEP // 2 - 1)
