@@ -6,12 +6,12 @@ from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel, ValidationError
 
 from fletcher.audio import Kit, load_kit, render_loop
-from fletcher.pattern import Pattern
+from fletcher.midi import write_midi
+from fletcher.pattern import FASTEST, SLOWEST, Pattern
 from fletcher.sample import write_sample_pattern
 
 EMPTY_DESCRIPTION = "Describe the pattern you want, for example: laid-back funk"
 UNUSABLE_PATTERN = "Fletcher wrote a pattern it can't use. Try again."
-SLOWEST, FASTEST = 30, 300
 
 
 class PatternRequest(BaseModel):
@@ -55,5 +55,9 @@ def create_app(
             media_type="audio/wav",
             headers={"X-Loop-Start": str(loop.start), "X-Loop-End": str(loop.end)},
         )
+
+    @app.post("/api/midi")
+    def export_midi(pattern: Pattern) -> Response:
+        return Response(write_midi(pattern), media_type="audio/midi")
 
     return app

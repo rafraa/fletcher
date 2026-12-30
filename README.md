@@ -2,7 +2,7 @@
 
 A drum assistant: describe a drum part in plain language and get a pattern you can see, play and download.
 
-**Status:** early work on v0.1. The app shows a sample pattern on the grid. The model that writes patterns comes next. See the [plan](docs/PLAN.md).
+**Status:** early work on v0.1. The app shows a sample pattern on the grid, plays it in a loop at any BPM and saves it as MIDI. The model that writes patterns comes next. See the [plan](docs/PLAN.md).
 
 ## Run it
 
@@ -29,7 +29,7 @@ npm run dev
 
 ```bash
 pytest backend
-ruff check backend
+ruff check backend scripts
 cd app && npm run lint && npm run build
 ```
 

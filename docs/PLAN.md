@@ -55,6 +55,7 @@ fletcher/
 ├── eval/       # metrics, baselines, realness test, reports
 ├── backend/    # FastAPI, model access, agent and tools, audio rendering
 ├── app/        # React + TypeScript front end (Vite)
+├── scripts/    # one-off tools, such as building the drum kit
 ├── docs/       # PLAN, FALLBACKS, ADRs, research notes, TEST_LOG
 └── GLOSSARY.md
 ```
