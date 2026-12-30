@@ -133,6 +133,46 @@ button[aria-disabled='true'] {
   margin: 1rem 0 0;
 }
 
+.playback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.playback button {
+  min-width: 7.5rem;
+  margin: 0 0.75rem 0 0;
+  padding-block: 0.625rem;
+}
+
+.playback [type='number'] {
+  width: 4.5rem;
+  padding: 0.25rem 0;
+  border: 0;
+  border-bottom: 2px solid var(--ink);
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 1.25rem;
+  font-weight: 650;
+}
+
+.playback [type='range'] {
+  flex: 0 1 16rem;
+  accent-color: var(--shell);
+}
+
+.playback .problem {
+  flex-basis: 100%;
+}
+
+.playback .problem:empty {
+  display: none;
+}
+
 .chart {
   --row: 1.75rem;
   --names: 7rem;
