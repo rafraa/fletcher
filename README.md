@@ -31,11 +31,23 @@ npm install
 npm run dev
 ```
 
+## Prepare the training data
+
+The training data is the [Groove MIDI Dataset](https://magenta.tensorflow.org/datasets/groove) by Google Magenta ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Download `groove-v1.0.0-midionly.zip` from that page and unpack it into `data/groove`. Then turn it into patterns, which takes about a minute:
+
+```bash
+pip install -e training
+python -m fletcher_training.prepare_patterns data/groove/groove data/patterns
+```
+
+`data/patterns/report.json` says how many performances were used, and how many were left out and why. The test split is sealed: it is counted, but its music is never opened.
+
 ## Check it
 
 ```bash
 pytest backend
-ruff check backend scripts
+pytest training
+ruff check backend scripts training
 cd app && npm run lint && npm run build
 ```
 

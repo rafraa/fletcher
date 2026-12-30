@@ -21,6 +21,19 @@ jobs:
       - run: ruff format --check backend
       - run: pytest backend
 
+  training:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: pip install -e "backend[dev]"
+      - run: pip install -e training
+      - run: ruff check training
+      - run: ruff format --check training
+      - run: pytest training
+
   app:
     runs-on: ubuntu-latest
     defaults:
