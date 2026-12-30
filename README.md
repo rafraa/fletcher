@@ -33,6 +33,10 @@ ruff check backend
 cd app && npm run lint && npm run build
 ```
 
+## Drum sounds
+
+The drum sounds come from [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums) by Versilian Studios and Karoryfer Samples, played by Austin McMahon and recorded at Virtuosity Musical Instruments in Boston. They are in the public domain ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)). `scripts/build_kit.py` trims and mixes them, and makes the mid tom by tuning up the low tom.
+
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE), except the drum sounds, which stay CC0.

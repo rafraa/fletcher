@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react'
 import { requestPattern } from './api'
 import { PatternGrid } from './PatternGrid'
+import { Playback } from './Playback'
 import type { Pattern } from './pattern'
 
 const wide = window.matchMedia('(min-width: 60rem)')
@@ -18,6 +19,7 @@ function useWideScreen() {
 export default function App() {
   const [description, setDescription] = useState('')
   const [pattern, setPattern] = useState<Pattern | null>(null)
+  const [written, setWritten] = useState(0)
   const [writing, setWriting] = useState(false)
   const [error, setError] = useState('')
   const barsPerLine = useWideScreen() ? 2 : 1
@@ -29,6 +31,7 @@ export default function App() {
     setError('')
     try {
       setPattern(await requestPattern(description))
+      setWritten((count) => count + 1)
     } catch (problem) {
       setError((problem as Error).message)
     } finally {
@@ -68,7 +71,7 @@ export default function App() {
       <section aria-label="Pattern" aria-busy={writing}>
         <p className="facts" role="status">
           {writing && 'Writing pattern…'}
-          {!writing && pattern && `${pattern.bars} bars of ${pattern.time_signature} at ${pattern.tempo} BPM`}
+          {!writing && pattern && `${pattern.bars} bars of ${pattern.time_signature}, written at ${pattern.tempo} BPM`}
           {!writing && !pattern && 'Your pattern will appear here'}
         </p>
         <p className="reading">
@@ -76,6 +79,7 @@ export default function App() {
             ? 'This is a sample. Fletcher doesn’t write from your description yet.'
             : 'For now, every description gets the same sample.'}
         </p>
+        {pattern && <Playback key={written} pattern={pattern} />}
         <PatternGrid pattern={pattern} barsPerLine={barsPerLine} />
         <p className="reading key">
           Each line is a step. Marks left of a line are played early, marks right of it late. Bigger marks are played
