@@ -16,9 +16,11 @@ class FakeModel:
     def __init__(self, *replies):
         self.replies = list(replies)
         self.asked = []
+        self.limits = []
 
-    def __call__(self, messages):
+    def __call__(self, messages, limit, stop=None):
         self.asked.append(messages)
+        self.limits.append(limit)
         return self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
 
 
@@ -109,6 +111,24 @@ def test_after_three_unusable_replies_there_is_a_clear_message():
     assert response.json()["detail"] == (
         "Fletcher couldn't write a usable pattern this time. Try again, or describe it differently."
     )
+
+
+def test_the_model_carries_on_from_the_start_of_the_text():
+    # Models that reason aloud go straight to the pattern when its first token is given.
+    model = FakeModel(ONE_BAR.removeprefix("Tempo_"))
+
+    response = ask(model)
+
+    assert model.asked[0][-1] == {"role": "assistant", "content": "Tempo_"}
+    assert response.json()["pattern"]["tempo"] == 100
+
+
+def test_longer_patterns_get_longer_replies():
+    short, long = FakeModel(bars_of(1)), FakeModel(bars_of(8))
+    ask(short, "funk, 1 bar")
+    ask(long, "funk, 8 bars")
+
+    assert long.limits[0] > 4 * short.limits[0]
 
 
 def test_the_same_description_can_give_a_different_pattern_each_time():
@@ -217,8 +237,7 @@ def test_the_model_is_told_the_description_the_length_and_the_tempo():
 
     [messages] = model.asked
     assert [message["role"] for message in messages][0] == "system"
-    assert messages[-1]["role"] == "user"
-    request = messages[-1]["content"]
+    request = [message["content"] for message in messages if message["role"] == "user"][-1]
     assert "busy hats, two bars at 92 BPM" in request
     assert "Bars: 2" in request
     assert "Tempo: 92" in request

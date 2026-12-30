@@ -1,14 +1,11 @@
 """Access to language models. Everything that needs a model goes through a `Chat`."""
 
 import os
-from collections.abc import Callable
-from typing import Literal, TypedDict
+from typing import Literal, Protocol, TypedDict
 
 import httpx
 
 LONGEST_WAIT = 120  # seconds
-# Room for eight bars of a busy pattern, so that a model that never stops is cut off.
-LONGEST_REPLY = 6000  # tokens
 
 
 class Message(TypedDict):
@@ -16,12 +13,17 @@ class Message(TypedDict):
     content: str
 
 
-Chat = Callable[[list[Message]], str]
-"""Send a conversation and get the model's reply. Raises `ModelUnavailable`."""
-
-
 class ModelUnavailable(RuntimeError):
     """The model can't answer. The message can be shown as it is."""
+
+
+class Chat(Protocol):
+    def __call__(self, messages: list[Message], limit: int, stop: str | None = None) -> str:
+        """Send a conversation and get the model's reply. Raises `ModelUnavailable`.
+
+        If the last message is the assistant's, the model carries on from it, and the reply is
+        only what comes next. The reply ends before `stop`, and is cut off after `limit` tokens.
+        """
 
 
 class ChatModel:
@@ -31,7 +33,7 @@ class ChatModel:
         self.address = address.rstrip("/")
         self.name = name
 
-    def __call__(self, messages: list[Message]) -> str:
+    def __call__(self, messages: list[Message], limit: int, stop: str | None = None) -> str:
         try:
             response = httpx.post(
                 f"{self.address}/chat/completions",
@@ -39,7 +41,8 @@ class ChatModel:
                     "model": self.name,
                     "messages": messages,
                     "temperature": 0.8,
-                    "max_tokens": LONGEST_REPLY,
+                    "max_tokens": limit,
+                    "stop": [stop] if stop else None,
                     "reasoning_effort": "none",
                 },
                 timeout=LONGEST_WAIT,

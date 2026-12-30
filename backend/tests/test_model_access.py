@@ -59,7 +59,9 @@ def test_a_model_behind_the_chat_api_writes_the_pattern(model_server):
     [(path, body)] = model_server.requests
     assert path == "/v1/chat/completions"
     assert body["model"] == "tiny"
-    assert body["messages"][-1]["role"] == "user"
+    assert body["messages"][0]["role"] == "system"
+    assert body["max_tokens"] > 0
+    assert body["stop"] == ["\n"]
 
 
 def test_a_model_that_is_not_running_gets_a_clear_message(model_server):
