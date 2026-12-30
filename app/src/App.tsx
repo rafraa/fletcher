@@ -71,7 +71,7 @@ export default function App() {
       <section aria-label="Pattern" aria-busy={writing}>
         <p className="facts" role="status">
           {writing && 'Writing pattern…'}
-          {!writing && pattern && `${pattern.bars} bars of ${pattern.time_signature}, written at ${pattern.tempo} BPM`}
+          {!writing && pattern && `${pattern.bars} ${pattern.bars === 1 ? 'bar' : 'bars'} of ${pattern.time_signature}, written at ${pattern.tempo} BPM`}
           {!writing && !pattern && 'Your pattern will appear here'}
         </p>
         <p className="reading">
