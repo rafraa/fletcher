@@ -29,22 +29,27 @@ export interface LoopAudio {
 
 /** Ask for a pattern's audio at a tempo. */
 export async function requestAudio(pattern: Pattern, tempo: number, signal: AbortSignal): Promise<LoopAudio> {
+  const { headers, data } = await requestFile('/api/audio', { pattern, tempo }, signal)
+  return { data, start: Number(headers.get('X-Loop-Start')), end: Number(headers.get('X-Loop-End')) }
+}
+
+/** Ask for a pattern as a MIDI file. */
+export async function requestMidi(pattern: Pattern): Promise<Blob> {
+  const { data } = await requestFile('/api/midi', pattern)
+  return new Blob([data], { type: 'audio/midi' })
+}
+
+async function requestFile(path: string, content: unknown, signal?: AbortSignal) {
   let response: Response
   let detail: unknown
   try {
-    response = await fetch('/api/audio', {
+    response = await fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pattern, tempo }),
+      body: JSON.stringify(content),
       signal,
     })
-    if (response.ok) {
-      return {
-        data: await response.arrayBuffer(),
-        start: Number(response.headers.get('X-Loop-Start')),
-        end: Number(response.headers.get('X-Loop-End')),
-      }
-    }
+    if (response.ok) return { headers: response.headers, data: await response.arrayBuffer() }
     detail = (await response.json()).detail
   } catch (cause) {
     throw new Error(UNREACHABLE, { cause })

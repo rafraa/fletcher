@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { requestMidi } from './api'
 import type { Pattern } from './pattern'
 import { Player } from './player'
 
 const SLOWEST = 30
 const FASTEST = 300
 
-/** Play, stop and tempo for one pattern. Give it a new key for a new pattern. */
+/** Play, stop, tempo and MIDI download for one pattern. Give it a new key for a new pattern. */
 export function Playback({ pattern }: { pattern: Pattern }) {
   const [state, setState] = useState<'stopped' | 'loading' | 'playing'>('stopped')
   const [typed, setTyped] = useState(String(Math.round(pattern.tempo)))
@@ -49,6 +50,22 @@ export function Playback({ pattern }: { pattern: Pattern }) {
     }
   }
 
+  async function downloadMidi() {
+    const at = settle()
+    setError('')
+    try {
+      const address = URL.createObjectURL(await requestMidi({ ...pattern, tempo: at }))
+      const link = document.createElement('a')
+      link.href = address
+      link.download = `fletcher-pattern-${at}-bpm.mid`
+      link.click()
+      // Give the browser time to start the download before the address stops working.
+      window.setTimeout(() => URL.revokeObjectURL(address), 10_000)
+    } catch (problem) {
+      setError((problem as Error).message)
+    }
+  }
+
   function changeTempo(value: string) {
     setTyped(value)
     window.clearTimeout(pause.current)
@@ -89,6 +106,9 @@ export function Playback({ pattern }: { pattern: Pattern }) {
         value={usable ? tempo : pattern.tempo}
         onChange={(event) => changeTempo(event.target.value)}
       />
+      <button type="button" className="plain" onClick={downloadMidi}>
+        Download MIDI
+      </button>
       <p className="problem" role="alert">
         {error}
       </p>

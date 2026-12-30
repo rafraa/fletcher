@@ -147,6 +147,22 @@ button[aria-disabled='true'] {
   padding-block: 0.625rem;
 }
 
+.playback .plain {
+  min-width: 0;
+  margin: 0 0 0 auto;
+  padding: 0.5rem 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.3em;
+}
+
+.playback .plain:hover {
+  color: var(--shell);
+}
+
 .playback [type='number'] {
   width: 4.5rem;
   padding: 0.25rem 0;
