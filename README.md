@@ -42,6 +42,14 @@ python -m fletcher_training.prepare_patterns data/groove/groove data/patterns
 
 `data/patterns/report.json` says how many performances were used, and how many were left out and why. The test split is sealed: it is counted, but its music is never opened. Each performance is cut once for every length from 1 to 8 bars, so the same bar is in patterns of different lengths.
 
+Next, measure every pattern and describe it in a sentence:
+
+```bash
+python -m fletcher_training.describe_patterns data/patterns data/described
+```
+
+What the words mean, and the limits behind them, is in [words and limits](docs/research/v0.1-words-and-limits.md).
+
 ## Check it
 
 ```bash
