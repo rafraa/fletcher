@@ -1,13 +1,13 @@
-"""Tell a triplet feel from a sixteenth feel.
+"""Tell a performance on a triplet grid from one on sixteenths.
 
-The dataset doesn't say which performances have a triplet feel. Fletcher's patterns have 16 steps
-per bar, so a triplet hit would land on the wrong step and teach the wrong feel. The method and
-its check against known styles are in docs/research/v0.1-remi-round-trip.md.
+The dataset doesn't say which performances are played in triplets. Fletcher's patterns have 16
+steps per bar, so a triplet hit would land on the wrong step and teach the wrong groove. The
+method and its check against known styles are in docs/research/v0.1-remi-round-trip.md.
 """
 
 import numpy as np
 
-# How much better the triplet grid has to explain each hit before we call the feel a triplet one.
+# How much better the triplet grid has to explain each hit before we call it a triplet performance.
 CLEARLY_TRIPLET = 0.05
 MOST_HITS = 1500
 

@@ -40,7 +40,7 @@ pip install -e training
 python -m fletcher_training.prepare_patterns data/groove/groove data/patterns
 ```
 
-`data/patterns/report.json` says how many performances were used, and how many were left out and why. The test split is sealed: it is counted, but its music is never opened.
+`data/patterns/report.json` says how many performances were used, and how many were left out and why. The test split is sealed: it is counted, but its music is never opened. Each performance is cut once for every length from 1 to 8 bars, so the same bar is in patterns of different lengths.
 
 ## Check it
 

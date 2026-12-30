@@ -16,20 +16,26 @@ The test split is sealed: it is counted, and its music is never opened.
 import argparse
 import csv
 import json
+import math
 from collections import Counter
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 import mido
 import numpy as np
 from fletcher.pattern import MOST_BARS, STEPS_PER_BAR, Hit, Pattern, Voice
 
-from fletcher_training.feel import CLEARLY_TRIPLET, triplet_score
+from fletcher_training.triplets import CLEARLY_TRIPLET, triplet_score
 
 SPLITS = ("train", "validation")
 SEALED = "test"
+TRIPLET = "triplet grid"
 LENGTHS = range(1, MOST_BARS + 1)
 STEPS_PER_BEAT = STEPS_PER_BAR // 4
+# Two hits of one voice closer than this are one strike heard twice, for example by the head and
+# the rim. The gaps in real flams are longer: half of all repeated hits are over 49 ms apart.
+DOUBLE_HIT = 0.015  # seconds
 
 # The dataset's drum notes, including rims, edges and the hi-hat pedal.
 _NOTES: dict[Voice, tuple[int, ...]] = {
@@ -47,12 +53,35 @@ VOICES = {note: voice for voice, notes in _NOTES.items() for note in notes}
 
 
 @dataclass(frozen=True)
-class Strike:
+class PlayedHit:
     """A hit at its place in the whole performance, in steps, with microtiming included."""
 
     at: float
     voice: Voice
     velocity: int
+
+    @property
+    def step(self) -> int:
+        """The nearest step. Exactly halfway counts as early for the next one."""
+        return math.floor(self.at + 0.5)
+
+
+@dataclass
+class Performance:
+    performance: str
+    split: str
+    style: str
+    first_bar: int = 0
+    """The first full bar, counted from 1, or 0 if there is none or the music wasn't opened."""
+    bars: int = 0
+    triplet_score: float | None = None
+    left_out: str = ""
+    """Why it isn't used, or empty if it is."""
+    double_hits_merged: int = 0
+    hits: list[PlayedHit] = field(default_factory=list, repr=False)
+
+
+COLUMNS = [column.name for column in fields(Performance) if column.name != "hits"]
 
 
 def main(arguments: list[str] | None = None) -> None:
@@ -62,9 +91,7 @@ def main(arguments: list[str] | None = None) -> None:
     options = parser.parse_args(arguments)
     if not (options.dataset / "info.csv").exists():
         parser.error(f"there is no info.csv in {options.dataset}")
-
-    report = prepare(options.dataset, options.output)
-    print(json.dumps(report, indent=2))
+    print(json.dumps(prepare(options.dataset, options.output), indent=2))
 
 
 def prepare(dataset: Path, output: Path) -> dict:
@@ -72,123 +99,151 @@ def prepare(dataset: Path, output: Path) -> dict:
         rows = sorted(csv.DictReader(file), key=lambda row: row["id"])
     output.mkdir(parents=True, exist_ok=True)
 
-    report = {}
-    performances = []
+    report, performances = {}, []
+    seen: set[tuple[PlayedHit, ...]] = set()
     for split in SPLITS:
-        chosen = [row for row in rows if row["split"] == split]
-        left_out, lengths, used_bars = Counter(), Counter(), 0
+        opened, lengths = [], Counter()
         with open(output / f"{split}.jsonl", "w", newline="\n", encoding="utf-8") as file:
-            for row in chosen:
-                strikes, score, reason = _look_at(dataset, row)
-                bars = 0 if reason else _full_bars(strikes)
-                performances.append(
-                    {
-                        "performance": row["id"],
-                        "split": split,
-                        "style": row["style"],
-                        "bars": bars,
-                        "triplet_score": "" if score is None else f"{score:.3f}",
-                        "left_out": reason,
-                    }
-                )
-                if reason:
-                    left_out[reason] += 1
+            for row in rows:
+                if row["split"] != split:
                     continue
-                used_bars += bars
-                for first_bar, pattern in _cut(strikes, bars, float(row["bpm"])):
+                performance = _open(dataset, row, seen)
+                opened.append(performance)
+                if performance.left_out:
+                    continue
+                for first_bar, pattern in _cut(performance, float(row["bpm"])):
                     lengths[pattern.bars] += 1
                     line = {
-                        "performance": row["id"],
+                        "performance": performance.performance,
                         "first_bar": first_bar,
-                        "style": row["style"],
+                        "style": performance.style,
                         "pattern": pattern.model_dump(),
                     }
                     file.write(json.dumps(line, separators=(",", ":")) + "\n")
-        report[split] = {
-            "performances": len(chosen),
-            "used": len(chosen) - left_out.total(),
-            "left out": dict(sorted(left_out.items())),
-            "bars": used_bars,
-            "patterns": {str(length): lengths[length] for length in LENGTHS},
-        }
-    report[SEALED] = {
-        "performances": sum(row["split"] == SEALED for row in rows),
-        "sealed": True,
-    }
+        report[split] = _count(opened, lengths)
+        performances += opened
+    sealed = sum(row["split"] == SEALED for row in rows)
+    report[SEALED] = {"performances": sealed, "sealed": True}
 
     with open(output / "performances.csv", "w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(
-            file,
-            ["performance", "split", "style", "bars", "triplet_score", "left_out"],
-            lineterminator="\n",
-        )
+        writer = csv.DictWriter(file, COLUMNS, extrasaction="ignore", lineterminator="\n")
         writer.writeheader()
-        writer.writerows(performances)
+        writer.writerows(vars(performance) for performance in performances)
     with open(output / "report.json", "w", newline="\n", encoding="utf-8") as file:
         file.write(json.dumps(report, indent=2) + "\n")
     return report
 
 
-def _look_at(dataset: Path, row: dict) -> tuple[list[Strike], float | None, str]:
-    """The strikes, the triplet score, and why the performance is left out, or an empty string."""
+def _count(opened: list[Performance], lengths: Counter) -> dict:
+    used = [performance for performance in opened if not performance.left_out]
+    left_out = Counter(performance.left_out for performance in opened if performance.left_out)
+    return {
+        "performances": len(opened),
+        "used": len(used),
+        "left_out": dict(sorted(left_out.items())),
+        "triplet_bars": sum(p.bars for p in opened if p.left_out == TRIPLET),
+        "bars": sum(performance.bars for performance in used),
+        "double_hits_merged": sum(performance.double_hits_merged for performance in used),
+        "patterns": {str(length): lengths[length] for length in LENGTHS},
+    }
+
+
+def _open(dataset: Path, row: dict, seen: set[tuple[PlayedHit, ...]]) -> Performance:
+    """Read a performance and decide whether it is used. `seen` holds the music used so far."""
+    performance = Performance(row["id"], row["split"], row["style"])
     if row["time_signature"] != "4-4":
-        return [], None, "not in 4/4"
+        performance.left_out = "not in 4/4"
+        return performance
     if row["beat_type"] != "beat":
-        return [], None, "fill"
-    strikes = _read(dataset / row["midi_filename"])
-    if _full_bars(strikes) == 0:
-        return strikes, None, "no full bar"
-    score = triplet_score(np.array([s.at % STEPS_PER_BEAT / STEPS_PER_BEAT for s in strikes]))
-    return strikes, score, "triplet feel" if score > CLEARLY_TRIPLET else ""
+        performance.left_out = "fill"
+        return performance
+
+    played = _read(dataset / row["midi_filename"])
+    hits = _merge_double_hits(played, DOUBLE_HIT / (60 / float(row["bpm"]) / STEPS_PER_BEAT))
+    performance.hits = hits
+    performance.double_hits_merged = len(played) - len(hits)
+    performance.first_bar, performance.bars = _full_bars(hits)
+    if not performance.bars:
+        performance.left_out = "no full bar"
+        return performance
+    phases = np.array([hit.at % STEPS_PER_BEAT / STEPS_PER_BEAT for hit in hits])
+    performance.triplet_score = round(triplet_score(phases), 3)
+    if performance.triplet_score > CLEARLY_TRIPLET:
+        performance.left_out = TRIPLET
+    elif tuple(hits) in seen:
+        performance.left_out = "copy of another"
+    else:
+        seen.add(tuple(hits))
+    return performance
 
 
-def _read(path: Path) -> list[Strike]:
+def _read(path: Path) -> list[PlayedHit]:
     midi = mido.MidiFile(path)
     ticks_per_step = midi.ticks_per_beat / STEPS_PER_BEAT
-    now, strikes = 0, []
+    now, hits = 0, []
     for message in mido.merge_tracks(midi.tracks):
         now += message.time
-        if message.type == "note_on" and message.velocity > 0:
-            strikes.append(Strike(now / ticks_per_step, VOICES[message.note], message.velocity))
-    return sorted(strikes, key=lambda strike: (strike.at, strike.voice))
+        if message.type != "note_on" or message.velocity == 0:
+            continue
+        if message.note not in VOICES:
+            raise ValueError(f"{path.as_posix()} has a note that isn't on the kit: {message.note}")
+        hits.append(PlayedHit(now / ticks_per_step, VOICES[message.note], message.velocity))
+    return sorted(hits, key=lambda hit: (hit.at, hit.voice, hit.velocity))
 
 
-def _step(strike: Strike) -> int:
-    """The nearest step. Exactly halfway counts as early for the next one."""
-    return int(np.floor(strike.at + 0.5))
+def _merge_double_hits(hits: list[PlayedHit], closest: float) -> list[PlayedHit]:
+    """Keep the louder of two hits of one voice that are less than `closest` steps apart."""
+    merged: list[PlayedHit] = []
+    last: dict[Voice, int] = {}
+    for hit in hits:
+        index = last.get(hit.voice)
+        if index is not None and hit.at - merged[index].at < closest:
+            if hit.velocity > merged[index].velocity:
+                merged[index] = hit
+        else:
+            last[hit.voice] = len(merged)
+            merged.append(hit)
+    return sorted(merged, key=lambda hit: (hit.at, hit.voice, hit.velocity))
 
 
-def _full_bars(strikes: list[Strike]) -> int:
-    """How many bars were played to their last beat. Most performances stop on a final hit."""
-    if not strikes:
-        return 0
-    bars, step = divmod(max(_step(strike) for strike in strikes), STEPS_PER_BAR)
-    return bars + (step >= STEPS_PER_BAR - STEPS_PER_BEAT)
+def _full_bars(hits: list[PlayedHit]) -> tuple[int, int]:
+    """The first full bar, counted from 1, and how many bars there are up to the last full one.
+
+    Many performances start with a pickup or stop on a final hit. The first and last bars are full
+    if something is played on both their first and their last beat.
+    """
+    beats: dict[int, set[int]] = {}
+    for hit in hits:
+        bar, step = divmod(hit.step, STEPS_PER_BAR)
+        beats.setdefault(bar, set()).add(step // STEPS_PER_BEAT)
+    full = [bar for bar, played in beats.items() if {0, 3} <= played]
+    return (min(full) + 1, max(full) - min(full) + 1) if full else (0, 0)
 
 
-def _cut(strikes: list[Strike], bars: int, tempo: float):
+def _cut(performance: Performance, tempo: float) -> Iterator[tuple[int, Pattern]]:
     """Yield (first bar, counted from 1; pattern). Patterns with an empty bar are skipped."""
-    by_bar: list[list[Strike]] = [[] for _ in range(bars)]
-    for strike in strikes:
-        bar = _step(strike) // STEPS_PER_BAR
-        if bar < bars:
-            by_bar[bar].append(strike)
+    start = performance.first_bar - 1
+    by_bar: list[list[PlayedHit]] = [[] for _ in range(performance.bars)]
+    for hit in performance.hits:
+        bar = hit.step // STEPS_PER_BAR - start
+        if 0 <= bar < performance.bars:
+            by_bar[bar].append(hit)
     for length in LENGTHS:
-        for first in range(0, bars - length + 1, length):
+        for first in range(0, performance.bars - length + 1, length):
             chosen = by_bar[first : first + length]
             if not all(chosen):
                 continue
             hits = tuple(
                 Hit(
-                    voice=strike.voice,
-                    step=_step(strike) - first * STEPS_PER_BAR,
-                    microtiming=round(strike.at - _step(strike), 4),
-                    velocity=strike.velocity,
+                    voice=hit.voice,
+                    step=hit.step - (start + first) * STEPS_PER_BAR,
+                    microtiming=round(hit.at - hit.step, 4),
+                    velocity=hit.velocity,
                 )
                 for bar in chosen
-                for strike in bar
+                for hit in bar
             )
-            yield first + 1, Pattern(tempo=tempo, bars=length, hits=hits)
+            yield start + first + 1, Pattern(tempo=tempo, bars=length, hits=hits)
 
 
 if __name__ == "__main__":

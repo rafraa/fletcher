@@ -23,7 +23,10 @@ class Dataset:
     def __init__(self, root):
         self.root, self.out, self.rows = root / "groove", root / "patterns", []
 
-    def add(self, name, hits, split="train", kind="beat", signature="4-4", bpm=100):
+    def add(self, name, hits, split="train", kind="beat", signature="4-4", bpm=100, softer=None):
+        # Each performance is a little softer than the one before, so that none are copies.
+        softer = len(self.rows) if softer is None else softer
+        hits = [(at, note, velocity - softer) for at, note, velocity in hits]
         track = mido.MidiTrack([mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(bpm))])
         now = 0
         for at, note, velocity in sorted(hits):
@@ -139,13 +142,13 @@ def test_every_drum_of_the_kit_becomes_one_of_the_nine_voices(dataset):
         "ride": [51, 53, 59],
     }
     notes = [note for group in voices.values() for note in group]
-    hits = [(120 * (index % 16), note, 1 + index) for index, note in enumerate(notes)]
-    dataset.add("1", [*bars_of(STRAIGHT, 1), *hits])
+    hits = [(120 * i, notes[i % len(notes)], 1 + i % len(notes)) for i in range(32)]
+    dataset.add("1", hits)
 
     dataset.prepare()
 
-    [pattern] = dataset.patterns()
-    heard = {h["velocity"]: h["voice"] for h in pattern["pattern"]["hits"] if h["velocity"] < 80}
+    [pattern] = dataset.patterns(bars=2)
+    heard = {h["velocity"]: h["voice"] for h in pattern["pattern"]["hits"]}
     assert heard == {1 + notes.index(note): v for v, group in voices.items() for note in group}
 
 
@@ -160,6 +163,57 @@ def test_a_last_bar_that_stops_early_and_empty_bars_are_not_used(dataset):
     assert [p["first_bar"] for p in dataset.patterns(bars=1)] == [1, 2, 4, 5]
     assert [p["first_bar"] for p in dataset.patterns(bars=2)] == [1]
     assert dataset.patterns(bars=5) == []
+
+
+def test_a_pickup_before_the_first_full_bar_is_not_used(dataset):
+    pickup = (BAR - 120, 38, 30)
+    full = [(at + BAR, note, velocity) for at, note, velocity in bars_of(STRAIGHT, 4)]
+    dataset.add("1", [pickup, *full])
+
+    dataset.prepare()
+
+    assert [p["first_bar"] for p in dataset.patterns(bars=1)] == [2, 3, 4, 5]
+    assert [p["first_bar"] for p in dataset.patterns(bars=4)] == [2]
+
+
+def test_a_last_bar_with_only_a_late_hit_is_not_used(dataset):
+    dataset.add("1", [*bars_of(STRAIGHT, 2), (2 * BAR + 1680, 38, 30)])
+
+    dataset.prepare()
+
+    assert [p["first_bar"] for p in dataset.patterns(bars=1)] == [1, 2]
+
+
+def test_one_strike_heard_twice_becomes_one_hit_and_a_flam_stays_two(dataset):
+    # At 100 BPM a tick lasts 1.25 ms: 8 ticks are 10 ms, and 24 ticks are 30 ms.
+    double = [(480, 37, 60), (488, 38, 100)]
+    flam = [(1440, 38, 40), (1464, 38, 110)]
+    dataset.add("1", [*bars_of(STRAIGHT, 1), *double, *flam])
+
+    dataset.prepare()
+
+    [pattern] = dataset.patterns()
+    snares = [h for h in pattern["pattern"]["hits"] if h["voice"] == "snare"]
+    assert [(h["step"], h["velocity"]) for h in snares] == [(4, 100), (12, 40), (12, 110)]
+    assert dataset.report()["train"]["double_hits_merged"] == 1
+
+
+def test_a_copy_of_another_performance_is_used_once_even_across_splits(dataset):
+    dataset.add("1", bars_of(STRAIGHT, 4), softer=0)
+    dataset.add("2", bars_of(STRAIGHT, 4), softer=0)
+    dataset.add("3", bars_of(STRAIGHT, 4), softer=0, split="validation")
+
+    dataset.prepare()
+
+    assert dataset.report()["train"]["left_out"] == {"copy of another": 1}
+    assert dataset.report()["validation"]["left_out"] == {"copy of another": 1}
+
+
+def test_a_note_that_is_not_on_the_kit_names_the_performance(dataset):
+    dataset.add("1", [*bars_of(STRAIGHT, 1), (0, 39, 100)])
+
+    with pytest.raises(ValueError, match="drummer1/1.mid.*39"):
+        dataset.prepare()
 
 
 def test_performances_keep_their_official_split(dataset):
@@ -187,13 +241,15 @@ def test_performances_that_do_not_belong_are_left_out_and_counted(dataset):
     report = dataset.report()["train"]
     assert report["performances"] == 6
     assert report["used"] == 1
-    assert report["left out"] == {
+    assert report["left_out"] == {
         "not in 4/4": 2,
         "fill": 1,
-        "triplet feel": 1,
+        "triplet grid": 1,
         "no full bar": 1,
     }
-    assert dataset.performances()["drummer1/5"]["left_out"] == "triplet feel"
+    assert report["triplet_bars"] == 8
+    assert dataset.performances()["drummer1/5"]["left_out"] == "triplet grid"
+    assert dataset.performances()["drummer1/5"]["bars"] == "8"
     assert dataset.performances()["drummer1/1"]["left_out"] == ""
 
 
