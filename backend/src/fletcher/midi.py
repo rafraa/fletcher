@@ -64,5 +64,5 @@ def write_midi(pattern: Pattern) -> bytes:
 
 
 def _ticks_off_step(hit: Hit) -> int:
-    """Microtiming in ticks, kept under half a step late so that the hit still belongs to its step."""
+    """Microtiming in ticks, under half a step late so that the hit still belongs to its step."""
     return min(round(hit.microtiming * TICKS_PER_STEP), TICKS_PER_STEP // 2 - 1)
