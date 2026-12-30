@@ -5,6 +5,7 @@ import io
 import mido
 import pytest
 from fastapi.testclient import TestClient
+from sample import SAMPLE
 
 from fletcher.api import create_app
 
@@ -105,8 +106,7 @@ def test_every_note_ends_before_the_same_voice_is_hit_again():
 
 
 def test_reading_the_file_back_gives_the_same_pattern():
-    client = TestClient(create_app())
-    pattern = client.post("/api/patterns", json={"description": "funk"}).json()["pattern"]
+    pattern = SAMPLE.model_dump()
     names = {note: voice for voice, note in NOTES.items()}
 
     midi = export(pattern["hits"], pattern["tempo"], pattern["bars"])
@@ -138,5 +138,32 @@ def test_a_pattern_whose_tempo_cannot_be_played_is_refused(tempo):
     response = TestClient(create_app(), raise_server_exceptions=False).post(
         "/api/midi", json=pattern
     )
+
+    assert response.status_code == 422
+
+
+KICK = {"voice": "kick", "step": 0, "velocity": 100}
+
+
+@pytest.mark.parametrize(
+    "unsupported",
+    [
+        {"bars": 0},
+        {"bars": 9},
+        {"time_signature": "3/4"},
+        {"hits": [KICK | {"voice": "cowbell"}]},
+        {"hits": [KICK | {"step": -1}]},
+        {"hits": [KICK | {"step": 16}]},
+        {"hits": [KICK | {"velocity": 0}]},
+        {"hits": [KICK | {"velocity": 128}]},
+        {"hits": [KICK | {"microtiming": 0.5}]},
+        {"hits": [KICK | {"microtiming": -0.6}]},
+    ],
+    ids=str,
+)
+def test_an_unsupported_pattern_is_refused(unsupported):
+    one_bar = {"tempo": 100, "bars": 1, "hits": [KICK]}
+
+    response = TestClient(create_app()).post("/api/midi", json=one_bar | unsupported)
 
     assert response.status_code == 422
